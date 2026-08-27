@@ -1,9 +1,9 @@
-# kp-blue-agent 详细设计
+# blue-agent 详细设计
 
 ## 蓝绿消息发布
 
 ```text
-kp-manager-service
+manager-service
    ▲
    │ 订阅 Redis Pub/Sub + 对账 current key
 Redis 7.4  ◀──── SET current + PUBLISH ──── kp-blue-agent
@@ -11,9 +11,9 @@ Redis 7.4  ◀──── SET current + PUBLISH ──── kp-blue-agent
                                              │ 事务执行 DML
                                              ▼
                                          MySQL 8.4
-                                      ├─ 业务表
-                                      ├─ config_history
-                                      └─ outbox
+                                             ├─ 业务表
+                                             ├─ config_history
+                                             └─ outbox
 ```
 
 Redis 当前键固定为 `kp-blue-agent:blue-green:<clusterId>:current`，Pub/Sub 主题固定为 `kp-blue-agent:blue-green:switch:v1`。尖括号部分替换为通过标识符校验的实际集群 ID。
@@ -114,6 +114,21 @@ Redis 当前键固定为 `kp-blue-agent:blue-green:<clusterId>:current`，Pub/Su
 ```
 
 通知不携带完整配置。订阅者收到通知后读取 `configKey` 指向的当前 envelope，并校验两者的 `operationId`、`clusterId` 和 `configHash` 一致。完整的 wire 合同见[蓝绿切换操作与订阅协议](blue-green-protocol.md)。
+
+### 幂等
+
+```text
+操作发起方
+  │ requestId：防止一次 force/rollback 被重复落库、重复执行 SQL
+  ▼
+agent + MySQL
+  │ operationId：标识已经落库的实际操作
+  ▼
+outbox + Redis
+  │ 相同 operationId 可能投递多次
+  ▼
+订阅者按 operationId 去重
+```
 
 ## 健康状态观测
 
